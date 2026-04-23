@@ -1,19 +1,21 @@
 import type { ReactNode } from 'react'
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  createUserWithEmailAndPassword,
   browserLocalPersistence,
+  signInWithEmailAndPassword,
   onAuthStateChanged,
   setPersistence,
-  signInWithPopup,
   signOut,
 } from 'firebase/auth'
 import type { User } from 'firebase/auth'
-import { auth, googleProvider } from '../lib/firebase'
+import { auth } from '../lib/firebase'
 
 interface AuthContextValue {
   user: User | null
   loading: boolean
-  signInWithGoogle: () => Promise<void>
+  signInWithEmail: (email: string, password: string) => Promise<void>
+  signUpWithEmail: (email: string, password: string) => Promise<void>
   logOut: () => Promise<void>
 }
 
@@ -25,18 +27,20 @@ export function mapFirebaseAuthError(error: unknown): string {
   const code = (error as FirebaseAuthError | undefined)?.code
 
   switch (code) {
-    case 'auth/configuration-not-found':
-      return 'Firebase Google sign-in configuration was not found. Enable Google provider in Firebase Console > Authentication > Sign-in method.'
-    case 'auth/unauthorized-domain':
-      return 'This domain is not authorized. Add localhost (and 127.0.0.1 if needed) in Firebase Console > Authentication > Settings > Authorized domains.'
-    case 'auth/popup-blocked':
-      return 'Popup was blocked by the browser. Allow popups for this site and try again.'
-    case 'auth/cancelled-popup-request':
-      return 'Only one sign-in popup can be open at a time. Please finish the existing popup and retry.'
-    case 'auth/popup-closed-by-user':
-      return 'The sign-in popup was closed before completion.'
+    case 'auth/email-already-in-use':
+      return 'An account already exists with this email.'
+    case 'auth/invalid-email':
+      return 'Please enter a valid email address.'
+    case 'auth/weak-password':
+      return 'Password should be at least 6 characters.'
+    case 'auth/invalid-credential':
+    case 'auth/user-not-found':
+    case 'auth/wrong-password':
+      return 'Invalid email or password.'
+    case 'auth/too-many-requests':
+      return 'Too many login attempts. Please try again later.'
     default:
-      return 'Google sign-in failed. Please try again.'
+      return 'Authentication failed. Please try again.'
   }
 }
 
@@ -49,7 +53,7 @@ interface AuthProviderProps {
 export function AuthProvider({ children }: AuthProviderProps) {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
-  const signInInFlightRef = useRef<Promise<void> | null>(null)
+  const authInFlightRef = useRef<Promise<void> | null>(null)
 
   useEffect(() => {
     let isMounted = true
@@ -80,21 +84,37 @@ export function AuthProvider({ children }: AuthProviderProps) {
     () => ({
       user,
       loading,
-      signInWithGoogle: async () => {
-        if (signInInFlightRef.current) {
-          return signInInFlightRef.current
+      signInWithEmail: async (email: string, password: string) => {
+        if (authInFlightRef.current) {
+          return authInFlightRef.current
         }
 
-        const signInPromise = signInWithPopup(auth, googleProvider)
+        const signInPromise = signInWithEmailAndPassword(auth, email, password)
           .then(() => {
             return
           })
           .finally(() => {
-            signInInFlightRef.current = null
+            authInFlightRef.current = null
           })
 
-        signInInFlightRef.current = signInPromise
+        authInFlightRef.current = signInPromise
         return signInPromise
+      },
+      signUpWithEmail: async (email: string, password: string) => {
+        if (authInFlightRef.current) {
+          return authInFlightRef.current
+        }
+
+        const signUpPromise = createUserWithEmailAndPassword(auth, email, password)
+          .then(() => {
+            return
+          })
+          .finally(() => {
+            authInFlightRef.current = null
+          })
+
+        authInFlightRef.current = signUpPromise
+        return signUpPromise
       },
       logOut: async () => {
         await signOut(auth)

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import App from './App'
 import { AuthProvider } from './context/AuthContext'
+import { MediaStoreProvider } from './context/MediaStoreContext'
 import './style.css'
 
 const appRoot = document.querySelector<HTMLDivElement>('#app')
@@ -13,9 +14,11 @@ if (!appRoot) {
 createRoot(appRoot).render(
   <StrictMode>
     <AuthProvider>
-      <BrowserRouter>
-        <App />
-      </BrowserRouter>
+      <MediaStoreProvider>
+        <BrowserRouter>
+          <App />
+        </BrowserRouter>
+      </MediaStoreProvider>
     </AuthProvider>
   </StrictMode>,
 )

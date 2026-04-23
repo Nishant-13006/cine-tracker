@@ -45,18 +45,21 @@ export function getYouTubeVideoId(link: string): string | null {
   }
 }
 
-export async function getYouTubeTitle(link: string): Promise<string | null> {
+export async function getYouTubeMetadata(link: string): Promise<{ title: string | null; thumbnailUrl: string | null }> {
   try {
     const url = `https://www.youtube.com/oembed?url=${encodeURIComponent(link)}&format=json`
     const response = await fetch(url)
 
     if (!response.ok) {
-      return null
+      return { title: null, thumbnailUrl: null }
     }
 
-    const data = (await response.json()) as { title?: string }
-    return data.title?.trim() || null
+    const data = (await response.json()) as { title?: string; thumbnail_url?: string }
+    return {
+      title: data.title?.trim() || null,
+      thumbnailUrl: data.thumbnail_url?.trim() || null,
+    }
   } catch {
-    return null
+    return { title: null, thumbnailUrl: null }
   }
 }

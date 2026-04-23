@@ -1,64 +1,20 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { addDoc, collection, deleteDoc, doc, onSnapshot, orderBy, query } from 'firebase/firestore'
-import { useAuth } from '../context/AuthContext'
-import { db } from '../lib/firebase'
-import type { SavedYouTubeVideo } from '../types'
-import { getYouTubeTitle, getYouTubeVideoId } from '../utils'
+import { useMediaStore } from '../context/MediaStoreContext'
+import { getYouTubeMetadata, getYouTubeVideoId } from '../utils'
 
 export function YouTubePage() {
-  const { user } = useAuth()
+  const { addYouTube, removeYouTube, youtube } = useMediaStore()
   const [urlInput, setUrlInput] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
-  const [videos, setVideos] = useState<SavedYouTubeVideo[]>([])
-  const [loading, setLoading] = useState(true)
-
   useEffect(() => {
-    if (!user) {
-      return
-    }
-
-    const videosQuery = query(
-      collection(db, 'users', user.uid, 'youtube'),
-      orderBy('createdAt', 'desc'),
-    )
-
-    const unsubscribe = onSnapshot(
-      videosQuery,
-      (snapshot) => {
-        const nextVideos = snapshot.docs.map((videoDoc) => {
-          const data = videoDoc.data() as Omit<SavedYouTubeVideo, 'id'>
-          return {
-            id: videoDoc.id,
-            title: data.title,
-            url: data.url,
-            videoId: data.videoId,
-            createdAt: data.createdAt,
-          }
-        })
-
-        setVideos(nextVideos)
-        setLoading(false)
-      },
-      () => {
-        setError('Unable to load saved videos.')
-        setLoading(false)
-      },
-    )
-
-    return () => {
-      unsubscribe()
-    }
-  }, [user])
+    setError('')
+  }, [youtube.length])
 
   const handleAdd = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-
-    if (!user) {
-      return
-    }
 
     const trimmed = urlInput.trim()
     const videoId = getYouTubeVideoId(trimmed)
@@ -67,7 +23,7 @@ export function YouTubePage() {
       return
     }
 
-    if (videos.some((video) => video.videoId === videoId)) {
+    if (youtube.some((video) => video.videoId === videoId)) {
       setError('This video already exists in your list.')
       return
     }
@@ -76,13 +32,13 @@ export function YouTubePage() {
     setError('')
 
     try {
-      const derivedTitle = (await getYouTubeTitle(trimmed)) ?? `YouTube Video ${videoId}`
+      const metadata = await getYouTubeMetadata(trimmed)
 
-      await addDoc(collection(db, 'users', user.uid, 'youtube'), {
-        title: derivedTitle,
+      await addYouTube({
+        title: metadata.title ?? `YouTube Video ${videoId}`,
         url: trimmed,
         videoId,
-        createdAt: Date.now(),
+        thumbnailUrl: metadata.thumbnailUrl ?? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
       })
 
       setUrlInput('')
@@ -93,47 +49,38 @@ export function YouTubePage() {
     }
   }
 
-  const handleRemove = async (id: string) => {
-    if (!user) {
-      return
-    }
-
-    try {
-      await deleteDoc(doc(db, 'users', user.uid, 'youtube', id))
-    } catch {
-      setError('Failed to remove video.')
-    }
-  }
-
   return (
-    <section className="section-block">
-      <h1>YouTube List</h1>
-      <p className="muted-text">Paste a YouTube link to save and play it later.</p>
+    <section className="space-y-4">
+      <h1 className="text-2xl font-bold text-white">YouTube Playlist</h1>
+      <p className="text-zinc-400">Paste links and keep a synced personal video queue.</p>
 
-      <form className="search-row" onSubmit={handleAdd}>
+      <form className="grid gap-3 sm:grid-cols-[1fr_auto]" onSubmit={handleAdd}>
         <input
           type="url"
           value={urlInput}
           onChange={(event) => setUrlInput(event.target.value)}
           placeholder="https://www.youtube.com/watch?v=..."
           aria-label="Paste YouTube link"
+          className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100 outline-none transition focus:border-yellow-300"
         />
-        <button type="submit" className="btn btn-primary" disabled={saving}>
+        <button
+          type="submit"
+          className="rounded-full bg-yellow-400 px-4 py-2 font-semibold text-black transition hover:bg-yellow-300"
+          disabled={saving}
+        >
           {saving ? 'Saving...' : 'Save video'}
         </button>
       </form>
 
-      {error && <p className="error-text">{error}</p>}
+      {error && <p className="rounded-lg border border-red-700 bg-red-950/60 p-2 text-sm text-red-200">{error}</p>}
 
-      {loading && <div className="state-panel">Loading your saved videos...</div>}
+      {youtube.length === 0 && <div className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4 text-zinc-300">No saved videos yet.</div>}
 
-      {!loading && videos.length === 0 && <div className="state-panel">No saved videos yet.</div>}
-
-      {!loading && videos.length > 0 && (
-        <div className="list-stack">
-          {videos.map((video) => (
-            <article key={video.id} className="youtube-row">
-              <div className="youtube-frame-wrap">
+      {youtube.length > 0 && (
+        <div className="space-y-3">
+          {youtube.map((video) => (
+            <article key={video.id} className="grid gap-4 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4 md:grid-cols-[280px_1fr]">
+              <div className="aspect-video w-full overflow-hidden rounded-lg bg-black">
                 <iframe
                   src={`https://www.youtube.com/embed/${video.videoId}`}
                   title={video.title}
@@ -141,19 +88,20 @@ export function YouTubePage() {
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                   referrerPolicy="strict-origin-when-cross-origin"
                   allowFullScreen
+                  className="h-full w-full border-0"
                 />
               </div>
 
-              <div className="youtube-meta">
-                <h3>{video.title}</h3>
-                <a href={video.url} target="_blank" rel="noreferrer" className="text-link">
+              <div className="space-y-2">
+                <h3 className="text-lg font-semibold text-white">{video.title}</h3>
+                <a href={video.url} target="_blank" rel="noreferrer" className="text-sm text-yellow-300 hover:text-yellow-200">
                   Open original link
                 </a>
                 <button
                   type="button"
-                  className="btn btn-secondary"
+                  className="rounded-full bg-zinc-700 px-3 py-1 text-xs font-semibold text-zinc-100 transition hover:bg-zinc-600"
                   onClick={() => {
-                    void handleRemove(video.id)
+                    void removeYouTube(video.id, video.title)
                   }}
                 >
                   Remove
